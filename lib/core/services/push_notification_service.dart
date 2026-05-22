@@ -15,7 +15,7 @@ class PushNotificationService {
 
     if (settings.authorizationStatus == AuthorizationStatus.authorized) {
       // Get token
-      String? token = await _fcm.getToken();
+      // String? token = await _fcm.getToken();
       // print("FCM Token: $token");
       // In real app, send token to server
     }

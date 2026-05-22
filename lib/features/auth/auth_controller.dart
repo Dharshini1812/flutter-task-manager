@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:get/get.dart';
-import 'models/user_model.dart';
 import '../../core/services/secure_storage_service.dart';
 import 'auth_repository.dart';
+import 'models/user_model.dart';
 
 class AuthController extends GetxController {
   final AuthRepository _authRepository;
@@ -19,7 +19,8 @@ class AuthController extends GetxController {
   final _errorMessage = RxnString();
   String? get errorMessage => _errorMessage.value;
 
-  bool get isAuthenticated => _user.value != null && !_user.value!.isTokenExpired;
+  bool get isAuthenticated =>
+      _user.value != null && !_user.value!.isTokenExpired;
 
   @override
   void onInit() {

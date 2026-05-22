@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dartz/dartz.dart';
-import '../constants/constants.dart';
+import '../constants.dart';
 import 'auth_interceptor.dart';
 import 'failures.dart';
 import '../services/secure_storage_service.dart';
@@ -16,7 +16,8 @@ class ApiClient {
           receiveTimeout: const Duration(seconds: 10),
         )) {
     _dio.interceptors.add(AuthInterceptor(storageService));
-    _dio.interceptors.add(LogInterceptor(responseBody: true, requestBody: true));
+    _dio.interceptors
+        .add(LogInterceptor(responseBody: true, requestBody: true));
   }
 
   Future<Either<Failure, T>> request<T>(
@@ -37,7 +38,7 @@ class ApiClient {
             e.error is SocketException) {
           if (attempt < maxRetries) {
             attempt++;
-            await Future.delayed(retryDelay * attempt); // Exponential-ish backoff
+            await Future.delayed(retryDelay * attempt);
             continue;
           }
           return Left(NetworkFailure());
