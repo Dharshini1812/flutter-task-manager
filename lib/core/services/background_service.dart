@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../features/tasks/models/task_model.dart';
-import 'local_notification_service.dart';
 
 class BackgroundService {
   static Future<void> initializeService() async {
@@ -52,25 +52,38 @@ class BackgroundService {
       service.stopSelf();
     });
 
-    // Initialize Hive for background isolate
+    // Initialize Hive for background isolate (separate from main isolate)
     await Hive.initFlutter();
-    if (!Hive.isAdapterRegistered(0)) Hive.registerAdapter(TaskModelAdapter());
-    if (!Hive.isAdapterRegistered(1)) Hive.registerAdapter(TaskPriorityAdapter());
-    if (!Hive.isAdapterRegistered(2)) Hive.registerAdapter(TaskStatusAdapter());
+    if (!Hive.isAdapterRegistered(2)) Hive.registerAdapter(TaskModelAdapter());
+    if (!Hive.isAdapterRegistered(0))
+      Hive.registerAdapter(TaskPriorityAdapter());
+    if (!Hive.isAdapterRegistered(1)) Hive.registerAdapter(TaskStatusAdapter());
+
+    // Initialize local notifications independently in this isolate
+    final notifications = FlutterLocalNotificationsPlugin();
+    await notifications.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+    );
 
     Timer.periodic(const Duration(minutes: 15), (timer) async {
-      await _performSync(service);
+      await _performSync(service, notifications);
     });
   }
 
-  static Future<void> _performSync(ServiceInstance service) async {
+  static Future<void> _performSync(
+    ServiceInstance service,
+    FlutterLocalNotificationsPlugin notifications,
+  ) async {
     final box = await Hive.openBox<TaskModel>('tasks');
     int overdueCount = 0;
-    
+
     final tasks = box.values.toList();
     for (var i = 0; i < tasks.length; i++) {
       final task = tasks[i];
-      if (task.status == TaskStatus.pending && task.dueDate.isBefore(DateTime.now())) {
+      if (task.status == TaskStatus.pending &&
+          task.dueDate.isBefore(DateTime.now())) {
         final updatedTask = task.copyWith(status: TaskStatus.overdue);
         await box.put(task.id, updatedTask);
         overdueCount++;
@@ -78,10 +91,18 @@ class BackgroundService {
     }
 
     if (overdueCount > 0) {
-      await LocalNotificationService.showNotification(
-        id: 1,
-        title: 'Overdue Tasks',
-        body: 'You have $overdueCount tasks that are now overdue!',
+      await notifications.show(
+        1,
+        'Overdue Tasks',
+        'You have $overdueCount tasks that are now overdue!',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'task_channel',
+            'Task Notifications',
+            importance: Importance.max,
+            priority: Priority.high,
+          ),
+        ),
       );
     }
 

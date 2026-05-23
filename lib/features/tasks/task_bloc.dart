@@ -139,10 +139,18 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
     if (state is! TaskLoaded) return;
     final currentState = state as TaskLoaded;
 
+    // A second delete while a timer is running: immediately commit the first
+    // deletion so the undo window for the previous task isn't silently lost.
+    if (_deleteTimer != null && currentState.lastDeleted != null) {
+      _deleteTimer!.cancel();
+      _repository.deleteTask(currentState.lastDeleted!.id);
+    } else {
+      _deleteTimer?.cancel();
+    }
+
     final taskToDelete = currentState.allTasks.firstWhere((t) => t.id == event.taskId);
     final newAllTasks = currentState.allTasks.where((t) => t.id != event.taskId).toList();
 
-    _deleteTimer?.cancel();
     _deleteTimer = Timer(const Duration(seconds: 5), () {
       add(_ConfirmDelete(event.taskId));
     });
@@ -170,9 +178,11 @@ class TaskBloc extends Bloc<TaskEvent, TaskState> {
   }
 
   Future<void> _onConfirmDelete(_ConfirmDelete event, Emitter<TaskState> emit) async {
-    // In actual confirm, we don't need to emit state if it's already removed from UI
-    // but we call the repository.
     await _repository.deleteTask(event.taskId);
+    // Clear lastDeleted so a later state change doesn't re-trigger the undo snackbar
+    if (state is TaskLoaded) {
+      emit((state as TaskLoaded).copyWith(lastDeleted: null));
+    }
   }
 
   void _onFilterTasks(FilterTasks event, Emitter<TaskState> emit) {

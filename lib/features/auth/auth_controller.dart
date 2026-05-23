@@ -48,7 +48,7 @@ class AuthController extends GetxController {
 
     result.fold(
       (error) {
-        _errorMessage.value = error;
+        _errorMessage.value = error.message;
         _isLoading.value = false;
       },
       (user) async {

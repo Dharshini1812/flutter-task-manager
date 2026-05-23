@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get/get.dart';
+import '../../core/services/notification_navigation_service.dart';
 import '../auth/auth_controller.dart';
-import 'models/task_model.dart';
-import 'models/task_filter.dart';
 import 'task_bloc.dart';
+import 'widgets/filter_bottom_sheet.dart';
 import 'widgets/task_item.dart';
 import 'upsert_task_screen.dart';
 
@@ -16,7 +16,7 @@ class TaskListScreen extends StatefulWidget {
 }
 
 class _TaskListScreenState extends State<TaskListScreen> {
-  final AuthController _authController = Get.find<AuthController>();
+  final _authController = Get.find<AuthController>();
   late final TaskBloc _taskBloc;
 
   @override
@@ -24,6 +24,10 @@ class _TaskListScreenState extends State<TaskListScreen> {
     super.initState();
     _taskBloc = Get.find<TaskBloc>();
     _taskBloc.add(LoadTasks());
+    // Drain any notification deep-link queued before auth completed
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => NotificationNavigationService.processPending(),
+    );
   }
 
   @override
@@ -31,33 +35,33 @@ class _TaskListScreenState extends State<TaskListScreen> {
     return BlocProvider.value(
       value: _taskBloc,
       child: Scaffold(
+        backgroundColor: Colors.grey.shade50,
         appBar: AppBar(
+          backgroundColor: Colors.blue.shade800,
+          foregroundColor: Colors.white,
+          elevation: 0,
           title: const Text('My Tasks', style: TextStyle(fontWeight: FontWeight.bold)),
           actions: [
-            IconButton(
-              onPressed: () => _showFilterSheet(context),
-              icon: const Icon(Icons.filter_list),
-            ),
-            IconButton(
-              onPressed: () => _authController.logout(),
-              icon: const Icon(Icons.logout),
-            ),
+            IconButton(icon: const Icon(Icons.filter_list), onPressed: () => _showFilterSheet(context)),
+            IconButton(icon: const Icon(Icons.logout), onPressed: _authController.logout),
           ],
           bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(60),
+            preferredSize: const Size.fromHeight(56),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: TextField(
-                onChanged: (query) => _taskBloc.add(SearchTasks(query)),
+                onChanged: (q) => _taskBloc.add(SearchTasks(q)),
+                style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Search tasks...',
-                  prefixIcon: const Icon(Icons.search),
+                  hintStyle: const TextStyle(color: Colors.white60),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white60),
+                  filled: true,
+                  fillColor: Colors.white.withOpacity(0.15),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
                   ),
-                  filled: true,
-                  fillColor: Colors.grey.shade200,
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
@@ -67,31 +71,43 @@ class _TaskListScreenState extends State<TaskListScreen> {
         body: BlocConsumer<TaskBloc, TaskState>(
           listener: (context, state) {
             if (state is TaskLoaded && state.lastDeleted != null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Task "${state.lastDeleted!.title}" deleted'),
-                  action: SnackBarAction(
-                    label: 'Undo',
-                    onPressed: () => _taskBloc.add(UndoDeleteTask()),
-                  ),
-                  duration: const Duration(seconds: 5),
-                ),
-              );
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('Deleted "${state.lastDeleted!.title}"'),
+                action: SnackBarAction(label: 'Undo', onPressed: () => _taskBloc.add(UndoDeleteTask())),
+                duration: const Duration(seconds: 5),
+              ));
             }
           },
           builder: (context, state) {
-            if (state is TaskLoading) {
-              return const Center(child: CircularProgressIndicator());
-            } else if (state is TaskError) {
-              return Center(child: Text(state.message, style: const TextStyle(color: Colors.red)));
-            } else if (state is TaskLoaded) {
+            if (state is TaskLoading) return const Center(child: CircularProgressIndicator());
+            if (state is TaskError) {
+              return Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.wifi_off, size: 48, color: Colors.grey),
+                  const SizedBox(height: 12),
+                  Text(state.message, style: const TextStyle(color: Colors.grey)),
+                  const SizedBox(height: 12),
+                  ElevatedButton(onPressed: () => _taskBloc.add(LoadTasks()), child: const Text('Retry')),
+                ]),
+              );
+            }
+            if (state is TaskLoaded) {
               if (state.filteredTasks.isEmpty) {
-                return const Center(child: Text('No tasks found.'));
+                return Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.task_alt, size: 72, color: Colors.grey.shade300),
+                    const SizedBox(height: 16),
+                    Text('No tasks found', style: TextStyle(fontSize: 18, color: Colors.grey.shade500, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 4),
+                    Text('Tap + to create one', style: TextStyle(color: Colors.grey.shade400)),
+                  ]),
+                );
               }
               return ListView.builder(
+                padding: const EdgeInsets.only(top: 8, bottom: 88),
                 itemCount: state.filteredTasks.length,
-                itemBuilder: (context, index) {
-                  final task = state.filteredTasks[index];
+                itemBuilder: (_, i) {
+                  final task = state.filteredTasks[i];
                   return TaskItem(
                     task: task,
                     onTap: () => Get.to(() => UpsertTaskScreen(task: task)),
@@ -103,9 +119,12 @@ class _TaskListScreenState extends State<TaskListScreen> {
             return const SizedBox.shrink();
           },
         ),
-        floatingActionButton: FloatingActionButton(
+        floatingActionButton: FloatingActionButton.extended(
           onPressed: () => Get.to(() => const UpsertTaskScreen()),
-          child: const Icon(Icons.add),
+          backgroundColor: Colors.blue.shade800,
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add),
+          label: const Text('New Task'),
         ),
       ),
     );
@@ -114,67 +133,8 @@ class _TaskListScreenState extends State<TaskListScreen> {
   void _showFilterSheet(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) {
-        return BlocProvider.value(
-          value: _taskBloc,
-          child: const _FilterBottomSheet(),
-        );
-      },
-    );
-  }
-}
-
-class _FilterBottomSheet extends StatelessWidget {
-  const _FilterBottomSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocBuilder<TaskBloc, TaskState>(
-      builder: (context, state) {
-        if (state is! TaskLoaded) return const SizedBox.shrink();
-        final currentFilter = state.activeFilter;
-
-        return Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Filter & Sort', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              const Text('Status', style: TextStyle(fontWeight: FontWeight.bold)),
-              Wrap(
-                spacing: 8,
-                children: FilterStatus.values.map((status) {
-                  return FilterChip(
-                    label: Text(status.name.capitalizeFirst!),
-                    selected: currentFilter.status == status,
-                    onSelected: (val) {
-                      context.read<TaskBloc>().add(FilterTasks(currentFilter.copyWith(status: status)));
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              const Text('Sort By', style: TextStyle(fontWeight: FontWeight.bold)),
-              DropdownButton<SortBy>(
-                value: currentFilter.sortBy,
-                isExpanded: true,
-                onChanged: (sortBy) {
-                  if (sortBy != null) {
-                    context.read<TaskBloc>().add(FilterTasks(currentFilter.copyWith(sortBy: sortBy)));
-                  }
-                },
-                items: SortBy.values.map((sort) {
-                  return DropdownMenuItem(value: sort, child: Text(sort.name.capitalizeFirst!));
-                }).toList(),
-              ),
-              const SizedBox(height: 24),
-            ],
-          ),
-        );
-      },
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => BlocProvider.value(value: _taskBloc, child: const FilterBottomSheet()),
     );
   }
 }

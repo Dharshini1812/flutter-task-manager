@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'firebase_options.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'core/services/auth_middleware.dart';
 import 'core/services/dependency_injection.dart';
@@ -11,15 +14,25 @@ import 'features/auth/login_screen.dart';
 import 'features/tasks/task_list_screen.dart';
 import 'features/tasks/models/task_model.dart';
 
+// Top-level function required by FCM — runs in a separate isolate when app is terminated/background.
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.android);
+  if (message.data['type'] == 'force_logout') {
+    const storage = FlutterSecureStorage();
+    await storage.deleteAll();
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  // NOTE: Firebase initialization requires google-services.json
-  // In a real environment, this should be uncommented after adding the file.
-  /*
-  await Firebase.initializeApp();
-  await PushNotificationService.init();
-  */
+
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    await PushNotificationService.init();
+  } catch (e) {
+  }
 
   await Hive.initFlutter();
   Hive.registerAdapter(TaskModelAdapter());
